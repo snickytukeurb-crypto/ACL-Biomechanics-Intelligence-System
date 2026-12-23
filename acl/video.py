@@ -11,6 +11,7 @@ import subprocess
 from pathlib import Path
 
 import cv2
+import numpy as np
 
 FFMPEG_CANDIDATES = (
     "/opt/homebrew/bin/ffmpeg",
@@ -75,12 +76,16 @@ class FfmpegWriter:
         self, ffmpeg: str, path, fps: float, size: tuple[int, int], crf: int = DEFAULT_CRF
     ):
         width, height = size
+        self._size = size
         self._process = subprocess.Popen(
             [
                 ffmpeg, "-y", "-v", "error",
                 "-f", "rawvideo", "-pix_fmt", "bgr24",
                 "-s", f"{width}x{height}", "-r", f"{max(fps, 1.0):.6f}",
                 "-i", "-",
+                # yuv420p รับเฉพาะด้านที่เป็นเลขคู่ คลิปที่สูงหรือกว้างเป็นเลขคี่จะเข้ารหัสไม่ได้เลย
+                # สักเฟรมเดียว จึงเติมขอบหนึ่งพิกเซลแทนการปล่อยให้ได้ไฟล์เปล่า
+                "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2",
                 "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", str(crf),
                 "-pix_fmt", "yuv420p", "-movflags", "+faststart",
                 str(path),
@@ -91,6 +96,7 @@ class FfmpegWriter:
     def write(self, frame) -> None:
         # ffmpeg ที่ตายกลางคันทำให้ไปป์ขาด ปล่อยผ่านไปเงียบ ๆ ดีกว่าล้มการวิเคราะห์ทั้งรอบ
         # ทิ้ง เพราะผลตัวเลขยังใช้ได้ ต่อให้ไฟล์วิดีโอไม่สมบูรณ์
+        frame = fit_frame(frame, self._size)
         try:
             self._process.stdin.write(frame.tobytes())
         except (BrokenPipeError, ValueError):
@@ -103,6 +109,25 @@ class FfmpegWriter:
             except BrokenPipeError:
                 pass
         self._process.wait(timeout=120)
+
+
+def fit_frame(frame, size: tuple[int, int]):
+    """จัดเฟรมให้พอดีกับ size โดยคงสัดส่วนและเติมขอบดำ คืนเฟรมเดิมเมื่อขนาดตรงอยู่แล้ว
+
+    WebRTC ปรับความละเอียดกลางสตรีมได้เองเมื่อเน็ตช้าหรือผู้ใช้หมุนมือถือ แต่ ffmpeg
+    รับเฟรมดิบตามขนาดที่แจ้งไว้ตอนเปิด ถ้าส่งขนาดอื่นเข้าไป ภาพหลังจากนั้นเลื่อนเพี้ยนทั้งหมด
+    """
+    width, height = size
+    if frame.shape[1] == width and frame.shape[0] == height:
+        return frame
+    scale = min(width / frame.shape[1], height / frame.shape[0])
+    inner = (max(1, int(frame.shape[1] * scale)), max(1, int(frame.shape[0] * scale)))
+    canvas = np.zeros((height, width, 3), dtype=np.uint8)
+    left, top = (width - inner[0]) // 2, (height - inner[1]) // 2
+    canvas[top:top + inner[1], left:left + inner[0]] = cv2.resize(
+        frame, inner, interpolation=cv2.INTER_AREA
+    )
+    return canvas
 
 
 def open_writer(path, fps: float, size: tuple[int, int], crf: int = DEFAULT_CRF):
@@ -125,11 +150,13 @@ def open_writer(path, fps: float, size: tuple[int, int], crf: int = DEFAULT_CRF)
     return writer
 
 
-def rescale(source, target, width: int, timeout: float = 300.0) -> None:
+def rescale(source, target, width: int, timeout: float = 300.0,
+            crf: int = DEFAULT_CRF) -> None:
     """ย่อวิดีโอให้กว้างตามที่กำหนด โดยคงอัตราส่วนเดิม
 
     ใช้ -2 กับความสูงเพื่อให้ ffmpeg เลือกค่าที่หารด้วยสองลงตัว
-    ซึ่ง H.264 แบบ yuv420p บังคับไว้
+    ซึ่ง H.264 แบบ yuv420p บังคับไว้ คลิปที่แคบกว่า width อยู่แล้วจะไม่ถูกขยาย
+    เพราะการขยายทำให้ไฟล์ใหญ่ขึ้นโดยไม่ได้รายละเอียดเพิ่ม
     """
     ffmpeg = find_ffmpeg()
     if ffmpeg is None:
@@ -139,8 +166,9 @@ def rescale(source, target, width: int, timeout: float = 300.0) -> None:
     subprocess.run(
         [
             ffmpeg, "-y", "-v", "error", "-i", str(source),
-            "-vf", f"scale={width}:-2",
+            "-vf", f"scale='trunc(min({width},iw)/2)*2':-2",
             "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast",
+            "-crf", str(crf), "-movflags", "+faststart",
             str(target),
         ],
         check=True, capture_output=True, timeout=timeout,

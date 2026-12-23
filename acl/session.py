@@ -56,14 +56,14 @@ class LegTracker:
         self._theta_smoother = AngleSmoother(smoothing_window)
         self._omega_smoother = AngleSmoother(smoothing_window)
         self._previous_theta: float | None = None
-        self._previous_omega = 0.0
+        self._previous_omega: float | None = None
 
     def reset(self) -> None:
         """ล้างสถานะเมื่อขาหายไปจากภาพ กันไม่ให้อนุพันธ์ข้ามช่วงที่ขาดหาย"""
         self._theta_smoother.reset()
         self._omega_smoother.reset()
         self._previous_theta = None
-        self._previous_omega = 0.0
+        self._previous_omega = None
 
     def update(self, points, dt: float):
         """คืนค่า (θ, γ, ω, α, R) ของเฟรมนี้ หรือ None เมื่อไม่มีพิกัด"""
@@ -81,9 +81,12 @@ class LegTracker:
             omega = self._omega_smoother.update(
                 derivative(theta, self._previous_theta, dt)
             )
-            alpha = derivative(omega, self._previous_omega, dt)
+            # α ต้องมี ω สองค่าก่อนจึงจะนิยามได้ เดิมใช้ 0 แทน ω ที่ยังไม่มี ทำให้เฟรมที่สอง
+            # หลังเริ่มคลิป (และทุกครั้งที่ขากลับเข้ามาในภาพ) ได้ α = ω/Δt ซึ่งเป็นค่าปลอม
+            if self._previous_omega is not None:
+                alpha = derivative(omega, self._previous_omega, dt)
+            self._previous_omega = omega
         self._previous_theta = theta
-        self._previous_omega = omega
 
         return theta, valgus, omega, alpha, risk_index(theta, valgus, omega, alpha)
 

@@ -16,13 +16,19 @@ needs that the README does not.
 
 ```bash
 .venv/bin/streamlit run app.py            # run the app
-.venv/bin/python -m pytest tests/ -q      # full suite (75 tests)
+.venv/bin/python -m pytest tests/ -q      # full suite (180+ tests)
 .venv/bin/python -m pytest tests/test_risk.py -q          # one file
 .venv/bin/python -m pytest tests/ -q -k valgus            # one topic
 .venv/bin/python -m pytest tests/test_biomech.py::test_straight_leg_is_180_degrees
 ```
 
 There is no linter or formatter configured.
+
+Most of the count is parametrisation (one case per UI string), and the file names do
+not map one-to-one onto modules: `Session` and `LevelStabiliser` are tested inside
+`test_biomech.py` and `test_report.py`, not a `test_session.py`. **`acl/pose.py` has no
+tests at all** — it needs MediaPipe and the `.task` file — so changes there get no signal
+from the suite; verify them by driving a real clip from `../Video/`.
 
 ## Environment constraints
 
@@ -43,6 +49,9 @@ There is no linter or formatter configured.
   back to the binary `imageio-ffmpeg` ships.
 - Sample footage lives **outside the repo** at `../Video/*.MP4`. `C0006`/`C0007`/`C0009`
   contain real landings; `C0004`/`C0010`/`C0011` have no detectable person.
+- Deploy logs downloaded from Streamlit Cloud also live outside the repo, at
+  `../log/*.txt`, one file per capture. They are the only record of what the hosted
+  copy actually did — the Deployment section below was written from them.
 
 ## Deployment (Streamlit Community Cloud)
 
@@ -69,6 +78,19 @@ and why glib must be asked for by its trixie name — plain `libglib2.0-0` pulls
 which `Breaks` the `libglib2.0-0t64` everything else needs. Given a choice, solve it with a
 Python package instead: `imageio-ffmpeg` ships its own ffmpeg and needs no apt line.
 
+**Since 2026-09-07 the apt step fails for reasons outside this repo, and no deploy
+succeeds.** The image's `bullseye-security` entry reached `Valid-Until: Mon, 07 Sep 2026
+21:13:04 UTC` and Debian stopped re-signing it (bullseye is now `oldoldstable`), so
+`apt-get update` exits non-zero and the install aborts *before any package is set up* —
+the log shows the `E: Release file ... is expired` line and not one `Setting up ...` line.
+Nothing in `packages.txt` causes this and nothing in it can fix it: the file takes a bare
+list, not apt flags, and all four lines still resolve fine from trixie. Dropping the file
+is not an escape either — `libGLESv2.so.2` is a `NEEDED` entry of `libmediapipe.so`
+itself, so `ctypes.CDLL` fails before any CPU/GPU delegate choice applies, and
+`opencv-python-headless` would only retire `libgl1`. Rebooting does not help. **Do not
+edit `packages.txt` in response to a failing deploy log until a `Setting up libgl1:amd64`
+line is back** — that line returning is the signal that Streamlit has rebuilt the image.
+
 Consequences, all handled in code rather than by hand:
 
 - **No Chromium means the hosted copy cannot render PDFs.** The export row swaps the
@@ -76,11 +98,11 @@ Consequences, all handled in code rather than by hand:
   the viewer prints it from their own browser. `build_html` carries a `.printbar` button that
   `@media print` hides, so one HTML serves both routes and the button never reaches paper.
 - **The `.task` model file is not in git.** `pose.ensure_model()` downloads it on first use,
-  called from `app.py` behind `st.cache_resource`.
+  called from `ui/page_analyse.py` behind `st.cache_resource`.
 - `report.SERVER_FLAGS` adds `--no-sandbox --disable-dev-shm-usage` to Chromium on Linux
   only, so macOS behaviour is untouched.
 - The camera mode does **not** differ by host: it always captures through the *viewer's*
-  browser via `streamlit-webrtc` (`WebRtcMode.SENDRECV`, `LiveProcessor` in `app.py`), never
+  browser via `streamlit-webrtc` (`WebRtcMode.SENDRECV`, `LiveProcessor` in `ui/pipeline.py`), never
   a server-side device. It needs HTTPS (or `localhost`) and, on strict-NAT networks, a TURN
   server beyond the public STUN one configured — out of scope, see `README.md`.
 
@@ -91,7 +113,7 @@ streamed to a temp file instead of held in `st.session_state`, frames are downsc
 `C0006.MP4` from 1.11 GB to 424 MB. Keep new work inside that budget.
 
 `video.open_writer` uses `FfmpegWriter` on every platform now, piping raw BGR frames into
-`libx264` with a fixed CRF (`VIDEO_CRF` in `app.py`, currently 28) and
+`libx264` with a fixed CRF (`VIDEO_CRF` in `ui/config.py`, currently 28) and
 `-movflags +faststart`. `cv2.VideoWriter` (`avc1`) is a last-resort fallback only, used
 solely when `find_ffmpeg()` finds nothing — which in practice never happens, because
 `imageio-ffmpeg` ships its own binary. The switch away from `cv2.VideoWriter` as the
@@ -103,7 +125,8 @@ bundled one when both exist, so local runs get Homebrew's ffmpeg — which matte
 
 ## Architecture
 
-`app.py` is presentation only — every calculation lives in `acl/`. Keep it that way.
+`app.py` only sets up the page, the language switch and `st.navigation`; the pages live in
+`ui/`, and every calculation lives in `acl/`. Keep it that way.
 
 | Module | Role |
 |---|---|
@@ -113,6 +136,12 @@ bundled one when both exist, so local runs get Homebrew's ffmpeg — which matte
 | `acl/session.py` | Per-frame records, critical-frame selection, CSV, live badge stabiliser. |
 | `acl/report.py` | Summary table, matplotlib charts, participant value object, HTML→PDF. |
 | `acl/video.py` | H.264 writing and ffmpeg rescaling. |
+| `ui/config.py` | Tuning constants and colours. |
+| `ui/i18n.py` | Every UI string as a `(Thai, English)` pair; `t(key)` picks by `st.session_state.lang`. |
+| `ui/pipeline.py` | `FramePipeline` (detect → `Session` → overlay → video) and `LiveProcessor`. No `st.*` here. |
+| `ui/page_analyse.py`, `ui/results.py` | Analysis page: participant → source → running → results. |
+| `ui/page_principles.py`, `ui/theory_text.py` | "How it works" page and its bilingual copy. |
+| `ui/theory/` | The 3D explorer: `model.js` (maths), `scene.js` (drawing), CSS, template, bundled three.js. |
 
 Data flow per frame: `pose.world_leg` → `Session.update` → `LegTracker` (smooth θ →
 differentiate to ω → smooth ω → differentiate to α) → `risk.risk_index` → `FrameRecord`.
@@ -124,8 +153,8 @@ Design points that are easy to break:
   anything after the `analyse()` call never executes. Moving that assignment back below the
   call silently discards every upload result. The browser-camera flow has the same trap in a
   different shape: `ctx.video_processor` (from `webrtc_streamer`) is only non-`None` while
-  the stream is playing, so `app.py` stashes it in `st.session_state.live_processor` on every
-  rerun and only reads `.session`/`.critical_image`/`.video_path` off it once the value goes
+  the stream is playing, so `ui/page_analyse.py` stashes it in `st.session_state.live_processor` on every
+  rerun and only reads `.pipeline` off it once the value goes
   back to `None` (i.e. just after STOP). Skipping that stash silently discards the result the
   same way.
 - **`Session.update` accumulates elapsed time from `dt`**, rather than deriving it from the
@@ -134,9 +163,28 @@ Design points that are easy to break:
 - **`LiveProcessor` (the `streamlit-webrtc` video processor) runs on its own worker thread**,
   separate from the Streamlit script thread — `__init__`, `recv()` and `on_ended()` must
   never call `st.*`. Anything the page needs to show live is drawn onto the frame itself
-  (same `draw_risk_banner`/`draw_metric_strip` calls the upload path uses, via the shared
-  `process_frame` helper); only the final summary is handed back to the main script, and only
+  (the same `FramePipeline.process` the upload path uses); only the final summary is handed back to the main script, and only
   after the stream has stopped.
+
+- **`FramePipeline.finish()` may run on either thread** and is idempotent behind a lock. The
+  script thread calls it before harvesting a live result, because `on_ended()` may still be
+  closing the video file at that moment.
+- **The critical-frame picture carries that frame's raw R**, while the banner burned into the
+  video uses the median/hold value. Drawing both from the same number made the still say
+  MODERATE beside a High verdict.
+- **Cached reports are keyed by `(lang, participant)`** in `st.session_state.reports`, so
+  editing the participant or switching language can never serve a stale report.
+- **The 3D page is one self-contained HTML string** passed to `st.iframe`, so it works offline.
+  `ui/theory/model.js` re-implements the maths in JavaScript, takes every weight and threshold
+  from `acl/risk.py` via `scene_config()`, and `tests/test_theory.py` runs it under node against
+  `Session` frame by frame. Change `biomech.py`/`session.py` and that test will tell you to
+  change `model.js` too. Its motion is simulated; never put participant landmarks in it.
+  `three.bundle.min.js` is three 0.170 plus OrbitControls bundled by esbuild as a global `THREE`
+  with only the classes `scene.js` uses; a new class means rebuilding the bundle.
+- **α needs two velocities.** `LegTracker` leaves α at 0 until a second ω exists (clip start,
+  or a leg coming back into view). It used to treat the missing ω as 0, inventing a spike of
+  ω/Δt. Fixing that moved the mean R of C0006/C0007/C0009 by under 0.03 and left every critical
+  frame unchanged.
 
 ## Rules specific to this project
 
@@ -165,10 +213,10 @@ section before changing `biomech.py` or `risk.py`, and preserve the property tha
 **`cv2.putText` is ASCII-only.** On-frame overlays use `KNEE / VALGUS / VEL / ACC`; Greek
 letters and Thai render as boxes. Thai is fine everywhere else (Streamlit, PDF via Chrome).
 
-**Comments and UI strings are Thai; identifiers are British-ish English** (`analyse`,
+**Comments are Thai, UI strings are Thai and English pairs; identifiers are British-ish English** (`analyse`,
 `stabiliser`, `summarise`). Comments explain *why*, not *what*.
 
-**Tuning constants live in a `ตั้งค่าหลังบ้าน` block at the top of `app.py`**, deliberately not
+**Tuning constants live in `ui/config.py`**, deliberately not
 exposed in the UI so every test runs under identical conditions. `LIVE_LAYOUT_RATIO` and
 `RESULT_VIDEO_WIDTH` control layout sizing; note that the on-screen "ขนาดวิดีโอ" control sets
 the encoded file resolution, which is a different thing from player size. `LIVE_FPS` is the
@@ -183,7 +231,9 @@ critical frame, |ΔR| ≤ 1.0 — before changing it, driving `pose`/`Session` d
 going through the page.
 
 **Streamlit:** a `developing-with-streamlit` skill is installed under `.claude/skills/` —
-invoke it for UI work. `use_container_width` is deprecated; use `width="stretch"`.
+invoke it for UI work. It is a symlink into
+`.venv/lib/python3.12/site-packages/streamlit/.agents/skills/`, so rebuilding or moving
+the venv breaks it. `use_container_width` is deprecated; use `width="stretch"`.
 
 ## Verifying UI changes
 

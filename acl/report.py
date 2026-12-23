@@ -30,7 +30,7 @@ matplotlib.use("Agg")  # ไม่มีหน้าต่างกราฟิ�
 import matplotlib.pyplot as plt  # noqa: E402
 import pandas as pd  # noqa: E402
 
-from .risk import BAND_HIGH, BAND_LOW  # noqa: E402
+from .risk import BAND_HIGH, BAND_LOW, WEIGHTS  # noqa: E402
 
 CHROME_CANDIDATES = (
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
@@ -46,6 +46,56 @@ CHROME_CANDIDATES = (
 SERVER_FLAGS = ("--no-sandbox", "--disable-dev-shm-usage") if sys.platform.startswith("linux") else ()
 
 SIDE_LABELS = {"left": "ขาซ้าย", "right": "ขาขวา"}
+
+# ข้อความของรายงานสองภาษา ภาษาไทยเป็นค่าตั้งต้นของทุกฟังก์ชันในไฟล์นี้
+TEXT = {
+    "th": {
+        "sides": SIDE_LABELS, "both": "รวม",
+        "stats": ("ความเสี่ยงเฉลี่ย", "ความเสี่ยงสูงสุด", "มุมข้อเข่าน้อยสุด (°)",
+                  "มุมข้อเข่าสูงสุด (°)", "Knee Valgus สูงสุด (°)",
+                  "ความเร็วเชิงมุมสูงสุด (°/s)", "ความเร่งเชิงมุมสูงสุด (°/s²)"),
+        "variables": ("θ มุมข้อเข่า (°)", "γ Knee Valgus (°)",
+                      "ω ความเร็วเชิงมุม (°/s)", "α ความเร่งเชิงมุม (°/s²)"),
+        "levels": {"Low": "ความเสี่ยงต่ำ", "Moderate": "ความเสี่ยงปานกลาง",
+                   "High": "ความเสี่ยงสูง"},
+        "genders": {"ชาย": "ชาย", "หญิง": "หญิง"},
+        "participant": "{gender} · {age} ปี · {weight:.1f} กก. · {height:.1f} ซม. · BMI {bmi}",
+        "tester": "ผู้ทดสอบ: {label}",
+        "no_critical": "ไม่พบเฟรมที่คำนวณมุมข้อเข่าได้",
+        "critical_note": ("เฟรมที่ {frame} · วินาทีที่ {time:.2f} · มุมข้อเข่าน้อยที่สุด "
+                          "{theta:.1f}° · ค่าดัชนีมาจาก{side}ซึ่งเสี่ยงกว่า"),
+        "print": "พิมพ์ / บันทึกเป็น PDF",
+        "title": "รายงานการวิเคราะห์ความเสี่ยงการบาดเจ็บเอ็นไขว้หน้าหัวเข่า (ACL)",
+        "meta": ("แหล่งข้อมูล: {source} · ความยาว {duration:.1f} วินาที · "
+                 "วิเคราะห์ได้ {frames} เฟรม · อัตราเฟรม {fps:.0f} · ออกรายงาน {stamp} น."),
+        "h_summary": "ตารางสรุป", "h_critical": "เฟรมวิกฤต (Critical Frame)",
+        "h_risk": "ดัชนีความเสี่ยงตลอดช่วงที่วิเคราะห์",
+        "h_angle": "มุมข้อเข่าตลอดช่วงที่วิเคราะห์",
+        "criteria": "เกณฑ์", "dashed": "เส้นประบนกราฟคือเกณฑ์แบ่งระดับ",
+    },
+    "en": {
+        "sides": {"left": "Left leg", "right": "Right leg"}, "both": "Both",
+        "stats": ("Mean risk", "Peak risk", "Smallest knee angle (°)",
+                  "Largest knee angle (°)", "Peak knee valgus (°)",
+                  "Peak angular velocity (°/s)", "Peak angular acceleration (°/s²)"),
+        "variables": ("θ Knee angle (°)", "γ Knee valgus (°)",
+                      "ω Angular velocity (°/s)", "α Angular acceleration (°/s²)"),
+        "levels": {"Low": "Low risk", "Moderate": "Moderate risk", "High": "High risk"},
+        "genders": {"ชาย": "Male", "หญิง": "Female"},
+        "participant": "{gender} · {age} y · {weight:.1f} kg · {height:.1f} cm · BMI {bmi}",
+        "tester": "Participant: {label}",
+        "no_critical": "No frame had a measurable knee angle",
+        "critical_note": ("Frame {frame} · at {time:.2f} s · smallest knee angle "
+                          "{theta:.1f}° · index taken from the {side}, the riskier one"),
+        "print": "Print / save as PDF",
+        "title": "Anterior cruciate ligament (ACL) injury risk report",
+        "meta": ("Source: {source} · {duration:.1f} s long · {frames} frames analysed · "
+                 "{fps:.0f} fps · issued {stamp}"),
+        "h_summary": "Summary", "h_critical": "Critical frame",
+        "h_risk": "Risk index over time", "h_angle": "Knee angle over time",
+        "criteria": "Bands", "dashed": "dashed lines mark the band thresholds",
+    },
+}
 
 
 @dataclass(frozen=True)
@@ -71,12 +121,21 @@ class Participant:
 
     @property
     def label(self) -> str:
-        """ข้อความสรุปหนึ่งบรรทัด ใช้แสดงเป็นชิปบนหน้าเว็บและในหัวรายงาน"""
+        """ข้อความสรุปหนึ่งบรรทัดภาษาไทย"""
+        return self.describe("th")
+
+    def describe(self, lang: str) -> str:
+        """ข้อความสรุปหนึ่งบรรทัด ใช้แสดงเป็นชิปบนหน้าเว็บและในหัวรายงาน
+
+        gender เก็บเป็นคำไทยเสมอ แล้วแปลตอนแสดงผลเท่านั้น คอลัมน์ใน CSV จึงมีค่าชุดเดียว
+        ไม่ว่าจะใช้หน้าเว็บภาษาไหน นำไฟล์ของหลายคนมาต่อกันได้โดยไม่ต้องแปลงคำก่อน
+        """
+        words = TEXT[lang]
         bmi = self.bmi
-        bmi_text = "—" if math.isnan(bmi) else f"{bmi:.1f}"
-        return (
-            f"{self.gender} · {self.age} ปี · {self.weight_kg:.1f} กก. · "
-            f"{self.height_cm:.1f} ซม. · BMI {bmi_text}"
+        return words["participant"].format(
+            gender=words["genders"].get(self.gender, self.gender), age=self.age,
+            weight=self.weight_kg, height=self.height_cm,
+            bmi="—" if math.isnan(bmi) else f"{bmi:.1f}",
         )
 
 
@@ -84,43 +143,45 @@ class ChromeNotFound(RuntimeError):
     """ไม่พบเบราว์เซอร์ที่ใช้แปลง HTML เป็น PDF ได้"""
 
 
-def _stats(risk, theta, valgus, omega, alpha) -> dict:
+def _stats(names, risk, theta, valgus, omega, alpha) -> dict:
     """ค่าสรุปของขาหนึ่งข้าง ค่า NaN จากเฟรมที่มองไม่เห็นขาถูกข้ามโดยอัตโนมัติ"""
-    return {
-        "ความเสี่ยงเฉลี่ย": risk.mean(),
-        "ความเสี่ยงสูงสุด": risk.max(),
-        "มุมข้อเข่าน้อยสุด (°)": theta.min(),
-        "มุมข้อเข่าสูงสุด (°)": theta.max(),
-        "Knee Valgus สูงสุด (°)": valgus.max(),
-        "ความเร็วเชิงมุมสูงสุด (°/s)": omega.abs().max(),
-        "ความเร่งเชิงมุมสูงสุด (°/s²)": alpha.abs().max(),
-    }
+    return dict(zip(names, (
+        risk.mean(), risk.max(), theta.min(), theta.max(),
+        valgus.max(), omega.abs().max(), alpha.abs().max(),
+    )))
 
 
-def summarise(session) -> pd.DataFrame:
+def summarise(session, lang: str = "th") -> pd.DataFrame:
     """ตารางสรุปสามแถว: ขาซ้าย ขาขวา และรวม
 
     แถว "รวม" ใช้คอลัมน์ risk ซึ่งเป็นค่าของขาที่เสี่ยงกว่าในแต่ละเฟรม
     จึงเป็นตัวเลขชุดเดียวกับที่ Critical Frame รายงาน
     """
+    words = TEXT[lang]
+    names = words["stats"]
     frame = session.to_dataframe()
     both = lambda name: pd.concat([frame[f"left_{name}"], frame[f"right_{name}"]])
     rows = {
-        SIDE_LABELS["left"]: _stats(*(frame[f"left_{n}"] for n in
+        words["sides"]["left"]: _stats(names, *(frame[f"left_{n}"] for n in
                                       ("risk", "theta", "valgus", "omega", "alpha"))),
-        SIDE_LABELS["right"]: _stats(*(frame[f"right_{n}"] for n in
+        words["sides"]["right"]: _stats(names, *(frame[f"right_{n}"] for n in
                                        ("risk", "theta", "valgus", "omega", "alpha"))),
-        "รวม": _stats(frame["risk"], both("theta"), both("valgus"),
+        words["both"]: _stats(names, frame["risk"], both("theta"), both("valgus"),
                       both("omega"), both("alpha")),
     }
     return pd.DataFrame(rows).T
 
 
+# สีประจำขาเดียวกับบนหน้าเว็บ แต่เข้มขึ้นให้อ่านออกบนกระดาษขาว
+CHART_COLORS = {"Left": "#1B7FB3", "Right": "#C2447C"}
+
+
 def _chart_png(frame, columns, labels, ylabel, bands=False) -> str:
     """เรนเดอร์กราฟหนึ่งรูปเป็น PNG ที่ฝังใน HTML ได้เลย"""
-    figure, axes = plt.subplots(figsize=(9.0, 3.0), dpi=150)
+    figure, axes = plt.subplots(figsize=(9.0, 1.75), dpi=150)
     for column, label in zip(columns, labels):
-        axes.plot(frame["time_s"], frame[column], linewidth=1.1, label=label)
+        axes.plot(frame["time_s"], frame[column], linewidth=1.3, label=label,
+                  color=CHART_COLORS[label])
     if bands:
         # เส้นเกณฑ์ เพื่อให้อ่านกราฟในไฟล์ PDF ได้โดยไม่ต้องเปิดหน้าเว็บดูคำอธิบาย
         for level, color in ((BAND_LOW, "#f59e0b"), (BAND_HIGH, "#ef4444")):
@@ -169,11 +230,12 @@ def _summary_table_html(summary: pd.DataFrame) -> str:
 
 def build_html(session, source_label: str, critical_image=None,
                generated_at: datetime | None = None,
-               participant: Participant | None = None) -> str:
+               participant: Participant | None = None, lang: str = "th") -> str:
     """ประกอบรายงานทั้งฉบับเป็น HTML หน้าเดียวที่ฝังภาพและกราฟไว้ในตัว"""
     frame = session.to_dataframe()
+    words = TEXT[lang]
     critical = session.critical_frame
-    stamp = (generated_at or datetime.now()).strftime("%d/%m/%Y %H:%M น.")
+    stamp = (generated_at or datetime.now()).strftime("%d/%m/%Y %H:%M")
     duration = frame["time_s"].iloc[-1] if len(frame) else 0.0
 
     risk_chart = _chart_png(frame, ["left_risk", "right_risk"],
@@ -183,21 +245,19 @@ def build_html(session, source_label: str, critical_image=None,
 
     # บรรทัดผู้ทดสอบเป็นข้อมูลอ้างอิงเพิ่มเติมเท่านั้น ไม่มีผลต่อค่าที่คำนวณด้านล่าง
     participant_line = (
-        f"<div class=\"muted\">ผู้ทดสอบ: {html.escape(participant.label)}</div>"
+        f"<div class=\"muted\">{html.escape(words['tester'].format(label=participant.describe(lang)))}</div>"
         if participant is not None else ""
     )
 
-    critical_block = "<p class='muted'>ไม่พบเฟรมที่คำนวณมุมข้อเข่าได้</p>"
+    critical_block = f"<p class='muted'>{words['no_critical']}</p>"
     if critical is not None:
         side = critical.worst_side
         items = "".join(
             f"<div class='cell'><div class='key'>{html.escape(k)}</div>"
             f"<div class='val'>{_format(v)}</div></div>"
-            for k, v in (
-                ("θ มุมข้อเข่า (°)", getattr(critical, f"{side}_theta")),
-                ("γ Knee Valgus (°)", getattr(critical, f"{side}_valgus")),
-                ("ω ความเร็วเชิงมุม (°/s)", getattr(critical, f"{side}_omega")),
-                ("α ความเร่งเชิงมุม (°/s²)", getattr(critical, f"{side}_alpha")),
+            for k, v in zip(
+                words["variables"],
+                (getattr(critical, f"{side}_{n}") for n in ("theta", "valgus", "omega", "alpha")),
             )
         )
         picture = ""
@@ -209,25 +269,23 @@ def build_html(session, source_label: str, critical_image=None,
 <div class="critical">
   <div class="score">{critical.risk:.1f}</div>
   <div>
-    <div class="level">{critical.level} — ความเสี่ยง{
-        {"Low": "ต่ำ", "Moderate": "ปานกลาง", "High": "สูง"}[critical.level]}</div>
-    <div class="muted">เฟรมที่ {critical.frame_index} · วินาทีที่ {critical.time_s:.2f}
-      · มุมข้อเข่าน้อยที่สุด {critical.min_theta:.1f}°
-      · ค่าดัชนีมาจาก{SIDE_LABELS[side]}ซึ่งเสี่ยงกว่า</div>
+    <div class="level">{critical.level + " — " if lang == "th" else ""}{words["levels"][critical.level]}</div>
+    <div class="muted">{words["critical_note"].format(
+        frame=critical.frame_index, time=critical.time_s, theta=critical.min_theta,
+        side=words["sides"][side] if lang == "th" else words["sides"][side].lower())}</div>
   </div>
 </div>
-<div class="grid">{items}</div>
-{picture}"""
+<div class="detail">{picture}<div class="grid">{items}</div></div>"""
 
     return f"""<!doctype html>
-<html lang="th"><head><meta charset="utf-8"><title>ACL Report</title>
+<html lang="{lang}"><head><meta charset="utf-8"><title>ACL Report</title>
 <style>
-@page {{ size: A4; margin: 14mm; }}
+@page {{ size: A4; margin: 10mm 14mm; }}
 body {{ font-family: "Thonburi", "Sarabun", "Leelawadee UI", "Tahoma",
        "Noto Sans Thai", "Helvetica Neue", sans-serif;
        color: #0f172a; font-size: 12px; line-height: 1.55; }}
 h1 {{ font-size: 21px; margin: 0 0 2px; }}
-h2 {{ font-size: 14px; margin: 18px 0 7px; border-bottom: 1px solid #cbd5e1;
+h2 {{ break-after: avoid; font-size: 14px; margin: 14px 0 6px; border-bottom: 1px solid #cbd5e1;
       padding-bottom: 4px; }}
 .muted {{ color: #64748b; font-size: 11px; }}
 table {{ border-collapse: collapse; width: 100%; font-size: 11px; }}
@@ -235,51 +293,53 @@ th, td {{ border: 1px solid #cbd5e1; padding: 5px 7px; text-align: right; }}
 thead th {{ background: #f1f5f9; text-align: center; font-weight: 600; }}
 th.row {{ text-align: left; background: #f8fafc; white-space: nowrap; }}
 .critical {{ display: flex; align-items: center; gap: 18px;
-             border: 1px solid #cbd5e1; border-radius: 10px; padding: 12px 16px; }}
+             border: 1px solid #cbd5e1; border-radius: 10px; padding: 7px 16px; }}
 .score {{ font-size: 40px; font-weight: 700; }}
 .level {{ font-size: 15px; font-weight: 600; }}
-.grid {{ display: flex; gap: 8px; margin-top: 9px; }}
-.cell {{ flex: 1; border: 1px solid #e2e8f0; border-radius: 8px; padding: 7px 9px; }}
+.detail {{ display: flex; gap: 10px; margin-top: 9px; align-items: flex-start; }}
+.grid {{ flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }}
+.cell {{ border: 1px solid #e2e8f0; border-radius: 8px; padding: 7px 9px; }}
 .key {{ color: #64748b; font-size: 10px; }}
 .val {{ font-size: 16px; font-weight: 600; }}
-img.frame {{ width: 62%; margin-top: 10px; border-radius: 8px; }}
+/* คลิปแนวตั้งสูงกว่าแนวนอนมาก จำกัดความสูงไว้ให้รายงานจบในหน้าเดียว */
+img.frame {{ max-width: 52%; max-height: 140px; border-radius: 8px; }}
 img.chart {{ width: 100%; margin-top: 4px; }}
-footer {{ margin-top: 20px; color: #64748b; font-size: 10px;
+footer {{ margin-top: 12px; color: #64748b; font-size: 10px;
           border-top: 1px solid #cbd5e1; padding-top: 7px; }}
 /* แถบปุ่มสั่งพิมพ์ สำหรับคนที่เปิดไฟล์ HTML นี้เอง เพราะเป็นทางเดียวที่ได้ PDF
    เมื่อเครื่องที่รันแอปไม่มี Chrome ให้เรียก ซ่อนตอนพิมพ์ จึงไม่ติดไปในไฟล์ PDF */
 .printbar {{ position: fixed; top: 14px; right: 14px; }}
 .printbar button {{ font: inherit; padding: 9px 15px; border-radius: 9px;
        border: 0; background: #0f172a; color: #f8fafc; cursor: pointer; }}
-@media print {{ .printbar {{ display: none; }} }}
+@media print {{ .printbar {{ display: none; }} body {{ margin: 0; }} }}
 /* จอแคบ ๆ ปุ่มลอยจะทับหัวเรื่องที่ตัดบรรทัด จึงให้ไหลไปตามเนื้อหาแทน */
 @media (max-width: 700px) {{ .printbar {{ position: static; margin-bottom: 10px; }} }}
 </style></head><body>
 
-<div class="printbar"><button onclick="window.print()">พิมพ์ / บันทึกเป็น PDF</button></div>
+<div class="printbar"><button onclick="window.print()">{words["print"]}</button></div>
 
-<h1>รายงานการวิเคราะห์ความเสี่ยงการบาดเจ็บเอ็นไขว้หน้าหัวเข่า (ACL)</h1>
-<div class="muted">แหล่งข้อมูล: {html.escape(source_label)} ·
-  ความยาว {duration:.1f} วินาที · วิเคราะห์ได้ {len(frame)} เฟรม ·
-  อัตราเฟรม {session.fps:.0f} · ออกรายงาน {stamp}</div>
+<h1>{words["title"]}</h1>
+<div class="muted">{words["meta"].format(
+    source=html.escape(source_label), duration=duration, frames=len(frame),
+    fps=session.fps, stamp=stamp)}</div>
 {participant_line}
 
-<h2>ตารางสรุป</h2>
-{_summary_table_html(summarise(session))}
+<h2>{words["h_summary"]}</h2>
+{_summary_table_html(summarise(session, lang))}
 
-<h2>เฟรมวิกฤต (Critical Frame)</h2>
+<h2>{words["h_critical"]}</h2>
 {critical_block}
 
-<h2>ดัชนีความเสี่ยงตลอดช่วงที่วิเคราะห์</h2>
+<h2>{words["h_risk"]}</h2>
 <img class="chart" src="data:image/png;base64,{risk_chart}">
 
-<h2>มุมข้อเข่าตลอดช่วงที่วิเคราะห์</h2>
+<h2>{words["h_angle"]}</h2>
 <img class="chart" src="data:image/png;base64,{angle_chart}">
 
 <footer>
-R<sub>ACL</sub> = 100 · [0.25·f(θ) + 0.35·f(γ) + 0.20·f(ω) + 0.20·f(α)] ·
-เกณฑ์ Low &lt; {BAND_LOW:.0f} ≤ Moderate &lt; {BAND_HIGH:.0f} ≤ High ·
-เส้นประบนกราฟคือเกณฑ์แบ่งระดับ
+R<sub>ACL</sub> = 100 · [{WEIGHTS[0]:.2f}·f(θ) + {WEIGHTS[1]:.2f}·f(γ) + {WEIGHTS[2]:.2f}·f(ω) + {WEIGHTS[3]:.2f}·f(α)] ·
+{words["criteria"]} Low &lt; {BAND_LOW:.0f} ≤ Moderate &lt; {BAND_HIGH:.0f} ≤ High ·
+{words["dashed"]}
 </footer>
 </body></html>"""
 
@@ -326,10 +386,10 @@ def render_pdf(page_html: str, timeout: float = 60.0) -> bytes:
 
 
 def build_pdf(session, source_label: str, critical_image=None,
-              participant: Participant | None = None) -> bytes:
+              participant: Participant | None = None, lang: str = "th") -> bytes:
     """ทางลัดที่ใช้จริงในหน้าเว็บ: ประกอบ HTML แล้วแปลงเป็น PDF"""
     return render_pdf(build_html(session, source_label, critical_image,
-                                  participant=participant))
+                                  participant=participant, lang=lang))
 
 
 def csv_bytes(session, participant: Participant | None = None) -> bytes:

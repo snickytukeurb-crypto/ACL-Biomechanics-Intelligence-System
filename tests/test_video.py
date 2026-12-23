@@ -74,3 +74,38 @@ def test_missing_ffmpeg_reports_clearly(tmp_path, monkeypatch):
     monkeypatch.setattr(video, "bundled_ffmpeg", lambda: None)
     with pytest.raises(video.EncoderNotAvailable):
         video.rescale(tmp_path / "a.mp4", tmp_path / "b.mp4", 320)
+
+
+def _readable_frames(path) -> int:
+    import cv2
+
+    capture = cv2.VideoCapture(str(path))
+    count = 0
+    while capture.read()[0]:
+        count += 1
+    capture.release()
+    return count
+
+
+def test_odd_dimensions_still_produce_video(tmp_path):
+    """คลิปที่สูงเป็นเลขคี่เคยได้ไฟล์เปล่า เพราะ yuv420p รับเฉพาะเลขคู่"""
+    target = tmp_path / "odd.mp4"
+    _write_clip(target, frames=12, size=(321, 241))
+    assert _readable_frames(target) == 12
+
+
+def test_resolution_change_mid_stream_keeps_every_frame(tmp_path):
+    """WebRTC ลดความละเอียดกลางสตรีมได้ เดิมเฟรมหลังจากนั้นถูกอ่านเลื่อนจนวิดีโอเสีย"""
+    target = tmp_path / "adaptive.mp4"
+    writer = video.open_writer(target, 25.0, (320, 240))
+    for size in [(320, 240)] * 5 + [(160, 120)] * 5 + [(120, 160)] * 5:
+        writer.write(np.full((size[1], size[0], 3), 90, dtype=np.uint8))
+    writer.release()
+    assert _readable_frames(target) == 15
+
+
+def test_rescale_never_enlarges(tmp_path):
+    source, target = tmp_path / "in.mp4", tmp_path / "out.mp4"
+    _write_clip(source, size=(320, 240))
+    video.rescale(source, target, 960)
+    assert _probe(target)["width"] == 320

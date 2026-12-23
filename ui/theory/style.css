@@ -1,0 +1,56 @@
+@font-face { font-family: Anuphan; src: url(data:font/woff2;base64,__ANUPHAN__) format("woff2"); font-weight: 100 700; }
+@font-face { font-family: "Chakra Petch"; src: url(data:font/woff2;base64,__CHAKRA__) format("woff2"); font-weight: 600; }
+:root { --film:#0C2442; --panel:#123158; --line:#2A5384; --text:#EAF4FF; --muted:#A9C4DF; --left:#2FA8E0; --mark:#FFD84D; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--film); color: var(--text); font: 400 16px/1.6 Anuphan, Thonburi, sans-serif; }
+.lab { display: grid; gap: 14px; grid-template-columns: minmax(0, 1.65fr) minmax(300px, 1fr);
+  grid-template-areas: "steps steps" "stage side" "time side"; grid-template-rows: auto 450px auto; }
+button { font: inherit; color: var(--text); background: transparent; border: 1px solid var(--line); border-radius: 6px;
+  padding: 7px 14px; cursor: pointer; }
+button:hover { border-color: var(--muted); }
+:focus-visible { outline: 2px solid var(--mark); outline-offset: 2px; }
+.steps { grid-area: steps; display: flex; border-bottom: 1px solid var(--line); overflow-x: auto; }
+.steps button { border: 0; border-bottom: 3px solid transparent; border-radius: 0; padding: 9px 16px 10px; color: var(--muted); white-space: nowrap; }
+.steps button:hover { color: var(--text); }
+.steps button[aria-current="step"] { color: var(--text); border-bottom-color: var(--text); font-weight: 600; }
+.steps button:focus-visible { outline-offset: -3px; }
+.stage { grid-area: stage; position: relative; overflow: hidden; border-radius: 10px;
+  background: radial-gradient(ellipse at 50% 42%, #2C6294 0%, #17406D 48%, #0E2A4C 100%); }
+.stage canvas { width: 100%; height: 100%; display: block; cursor: grab; touch-action: pan-y; }
+.stage canvas:active { cursor: grabbing; }
+#labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+#labels span { position: absolute; left: 0; top: 0; padding: 1px 8px; border-radius: 4px; background: rgba(8,26,48,.84);
+  font-size: 14px; line-height: 1.5; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#labels span.mark { background: var(--mark); color: #14243a; font-weight: 600; }
+.hint { position: absolute; left: 14px; bottom: 10px; margin: 0; color: #C9DDF1; font-size: 14px; pointer-events: none; }
+.reset { position: absolute; right: 12px; bottom: 10px; background: rgba(8,26,48,.6); font-size: 14px; padding: 4px 11px; }
+.fallback { position: absolute; inset: 0; margin: 0; display: grid; place-items: center; text-align: center; padding: 30px; }
+.side { grid-area: side; display: flex; flex-direction: column; gap: 16px; }
+.notes { flex: 1; background: var(--panel); border-radius: 10px; padding: 22px 24px; }
+.notes h2 { font: 600 25px/1.25 "Chakra Petch", Anuphan, sans-serif; margin: 0 0 8px; text-wrap: balance; }
+.notes p { margin: 0; color: #CFE1F3; }
+.formula { margin: 18px 0 0; font-size: 17px; line-height: 2.1; font-variant-numeric: tabular-nums; overflow-x: auto; }
+.formula > div { white-space: nowrap; }
+.formula i { font-family: "Times New Roman", serif; font-size: 1.12em; }
+.formula .sub { color: var(--muted); }
+.frac { display: inline-flex; flex-direction: column; vertical-align: middle; text-align: center; line-height: 1.35; margin: 0 5px; }
+.frac > :first-child { border-bottom: 1px solid currentColor; padding: 0 5px 2px; }
+.frac > :last-child { padding: 2px 5px 0; }
+.result { font: 600 38px/1.2 "Chakra Petch", Anuphan, sans-serif; margin-top: 12px; font-variant-numeric: tabular-nums; }
+.result small { font: 400 15px/1.4 Anuphan, sans-serif; color: var(--muted); display: block; }
+.parts { display: grid; grid-template-columns: auto 1fr auto; gap: 8px 12px; align-items: center; margin-top: 14px; font-variant-numeric: tabular-nums; }
+.rail { height: 9px; background: var(--line); border-radius: 0 4px 4px 0; }
+.rail i { display: block; height: 100%; background: var(--text); border-radius: 0 4px 4px 0; }
+.timeline { grid-area: time; }
+.transport { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.transport output { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+#play { background: var(--text); color: var(--film); font-weight: 600; border-color: var(--text); min-width: 104px; }
+#chart { width: 100%; height: 148px; display: block; cursor: ew-resize; touch-action: none; border-radius: 6px; }
+.controls { display: grid; gap: 10px; padding: 0 4px 4px; }
+.controls label { display: block; }
+.controls b { float: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.controls input { width: 100%; accent-color: var(--text); margin: 2px 0 0; height: 20px; display: block; }
+@media (max-width: 860px) {
+  .lab { grid-template-columns: minmax(0, 1fr); grid-template-areas: "steps" "stage" "time" "side"; grid-template-rows: auto 400px; }
+}

@@ -245,3 +245,19 @@ def test_noise_spike_is_not_latched_by_the_hold():
 def test_stabiliser_rejects_negative_hold():
     with pytest.raises(ValueError):
         LevelStabiliser(hold_seconds=-1.0)
+
+
+def test_acceleration_waits_for_two_velocities():
+    """α นิยามได้เมื่อมี ω สองค่าแล้วเท่านั้น ทั้งตอนเริ่มคลิปและหลังขาหายไปจากภาพ"""
+    session = Session(fps=50, smoothing_window=1)
+
+    def leg(theta):
+        bend = math.radians(180.0 - theta)
+        return ((0, -0.4, 0), (0, 0, 0), (0, 0.4 * math.cos(bend), 0.4 * math.sin(bend)))
+
+    # งอด้วยความเร็วคงที่ 2 องศาต่อเฟรม ความเร่งจริงจึงเป็นศูนย์ตลอด
+    for index, theta in enumerate((170, 168, 166, None, 150, 148, 146)):
+        points = None if theta is None else leg(theta)
+        session.update(index, points, points)
+    assert all(abs(record.left_alpha) < 1e-6 for record in session.records)
+    assert session.records[1].left_omega == pytest.approx(-100.0)

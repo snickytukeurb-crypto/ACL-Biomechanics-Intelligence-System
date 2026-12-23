@@ -151,3 +151,30 @@ def test_csv_bytes_prepends_participant_columns():
 def test_csv_bytes_without_participant_matches_session_export():
     session = _session()
     assert report.csv_bytes(session, None) == session.to_csv_bytes()
+
+
+def test_english_report_has_no_thai_left():
+    participant = report.Participant(age=17, gender="หญิง", weight_kg=55.0, height_cm=160.0)
+    page = report.build_html(_session(), "clip.mp4", participant=participant, lang="en")
+    visible = page.split("</style>")[1]
+    assert not any("\u0e00" <= char <= "\u0e7f" for char in visible)
+    assert "Female" in visible and 'lang="en"' in page
+
+
+def test_both_languages_summarise_the_same_numbers():
+    session = _session()
+    thai, english = report.summarise(session), report.summarise(session, "en")
+    assert thai.to_numpy() == pytest.approx(english.to_numpy())
+
+
+@pytest.mark.skipif(report.find_chrome() is None, reason="ต้องมี Chrome จึงจะสร้าง PDF ได้")
+@pytest.mark.parametrize("shape", [(720, 1280, 3), (1280, 720, 3)])
+def test_pdf_fits_on_one_page(shape):
+    """รายงานต้องจบหน้าเดียวทั้งคลิปแนวนอนและแนวตั้ง"""
+    import re
+
+    import numpy as np
+
+    participant = report.Participant(age=17, gender="ชาย", weight_kg=60.0, height_cm=170.0)
+    data = report.build_pdf(_session(), "clip.mp4", np.zeros(shape, np.uint8), participant)
+    assert len(re.findall(rb"/Type\s*/Page\b", data)) == 1

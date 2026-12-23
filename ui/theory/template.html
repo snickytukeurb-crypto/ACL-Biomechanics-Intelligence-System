@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="__LANG__"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>__CSS__</style></head>
+<body>
+<main class="lab">
+  <nav class="steps" id="steps"></nav>
+  <section class="stage" id="stage">
+    <canvas id="view" tabindex="0"></canvas>
+    <div id="labels"></div>
+    <p class="hint" id="hint"></p>
+    <button class="reset" id="reset" type="button"></button>
+    <p class="fallback" id="fallback" hidden></p>
+  </section>
+  <div class="side"><aside class="notes">
+    <h2 id="title"></h2>
+    <p id="body"></p>
+    <div class="formula" id="formula"></div>
+    <div class="result" id="result"></div>
+    <div class="parts" id="parts" hidden></div>
+  </aside>
+  <section class="controls" id="controls"></section></div>
+  <section class="timeline">
+    <div class="transport">
+      <button id="play" type="button"></button>
+      <button id="critical" type="button"></button>
+      <output id="clock"></output>
+    </div>
+    <canvas id="chart" role="slider" tabindex="0" aria-valuemin="0"></canvas>
+  </section>
+</main>
+<script>__THREE__</script>
+<script>__MODEL__</script>
+<script>window.ACL_CONFIG = __CONFIG__;</script>
+<script>__SCENE__</script>
+</body></html>
